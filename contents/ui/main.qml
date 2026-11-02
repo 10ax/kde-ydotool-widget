@@ -51,7 +51,10 @@ PlasmoidItem {
     }
 
     function runHelper(action) {
-        executableEngine.connectSource(shellQuote(helperPath) + " " + root.helperOptions + " " + action + " # " + Date.now());
+        // No cache-buster in the source name: the executable engine re-runs a
+        // known source after its 1 s minimum polling interval, and a unique name
+        // per poll leaves one ExecutableContainer behind each time.
+        executableEngine.connectSource(shellQuote(helperPath) + " " + root.helperOptions + " " + action);
     }
 
     // The options are baked into the mover's systemd unit at start, so a running
@@ -121,6 +124,13 @@ PlasmoidItem {
         hoverEnabled: true
 
         onClicked: root.toggleMover()
+
+        // The tooltip text carries the state, so refresh before it is shown.
+        onContainsMouseChanged: {
+            if (containsMouse) {
+                delayedStatusRefresh.restart();
+            }
+        }
 
         Kirigami.Icon {
             id: baseIcon
@@ -254,12 +264,33 @@ PlasmoidItem {
         onTriggered: root.refreshStatus()
     }
 
+    // Poll only while the state is actually on screen. Measured 2026-11-02: a
+    // background poll every 5 s made plasmashell rebuild its tray delegates on
+    // every poll, and the rebuild grew with uptime until the panels stuttered
+    // for seconds at a time. The "dot-always" dot never depends on the state,
+    // so with that mode nothing needs polling in the background.
+    readonly property bool stateShownInTray: trayIndicator === "icon-swap" || trayIndicator === "dot-when-running"
+
     Timer {
-        interval: 5000
+        interval: 60000
         repeat: true
-        running: true
+        running: root.stateShownInTray
         triggeredOnStart: true
         onTriggered: root.refreshStatus()
+    }
+
+    Timer {
+        // Keep the open popup live; nothing runs while it is closed.
+        interval: 5000
+        repeat: true
+        running: root.expanded
+        onTriggered: root.refreshStatus()
+    }
+
+    onExpandedChanged: {
+        if (root.expanded) {
+            root.refreshStatus();
+        }
     }
 
     Component.onCompleted: {
